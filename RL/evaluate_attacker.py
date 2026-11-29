@@ -8,10 +8,10 @@ from sb3_contrib import MaskablePPO
 from rl_env import AttackerEnv
 from opponets import AlertChaser
 
-TEST_SEEDS = range(10000, 10200)
+TEST_SEEDS = range(10000, 11000)
 
 
-def play(env, choose, games=200):
+def play(env, choose, games=1000):
     rewards, wins = [], 0
     for g in range(games):
         x, _ = env.reset(seed=g)
@@ -25,7 +25,7 @@ def play(env, choose, games=200):
     return np.mean(rewards), wins / games
 
 
-model = MaskablePPO.load("ppo_model")
+model = MaskablePPO.load(os.path.join(HERE, sys.argv[1]))
 env = AttackerEnv(AlertChaser(), seeds=TEST_SEEDS)
 rng = np.random.default_rng(0)
 

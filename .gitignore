@@ -18,6 +18,14 @@ runs/
 logs/
 wandb/
 
+# Stable-Baselines3 runs we don't keep
+*_final.zip
+ppo_model_s?.zip
+ppo_model.zip
+ppo_attacker_*
+attacker_rewards.npy
+eval_*.npy
+
 # OS / editors
 .DS_Store
 .idea/
