@@ -2,7 +2,6 @@ import numpy as np
 from RL.rl_env import AttackerEnv
 from opponets import AlertChaser
 
-g
 env = AttackerEnv(AlertChaser())
 rng = np.random.default_rng(0)
 totals, wins = [], 0
