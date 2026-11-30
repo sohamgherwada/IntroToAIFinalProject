@@ -32,22 +32,3 @@ def make_network(rng, cfg, offset=0):
             g.add_edge(w, s, temp=True, bridge=False)
             temp_edges.append((w, s))
     return g, workstations, temp_edges
-
-
-def make_split_network(rng, cfg):
-    g0, _, t0 = make_network(rng, cfg, offset=0)
-    size = g0.number_of_nodes()
-    g1, _, t1 = make_network(rng, cfg, offset=size)
-    g = nx.union(g0, g1)
-
-    halves = [set(g0.nodes), set(g1.nodes)]
-    dbs = [0, size]
-    side0 = [n for n in halves[0] if g.nodes[n]["kind"] != "database"]
-    side1 = [n for n in halves[1] if g.nodes[n]["kind"] != "database"]
-    bridges = []
-    while len(bridges) < cfg["n_bridges"]:
-        a, b = rng.choice(side0), rng.choice(side1)
-        if not g.has_edge(a, b):
-            g.add_edge(a, b, temp=False, bridge=True)
-            bridges.append((a, b))
-    return g, halves, dbs, t0 + t1, bridges
