@@ -10,7 +10,8 @@ from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib import MaskablePPO
 
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-NAME = os.path.join(HERE, f"ppo_defender_s{SEED}")
+MODE = sys.argv[2] if len(sys.argv) > 2 else "round1"
+NAME = os.path.join(HERE, f"ppo_defender{'' if MODE == 'round1' else '_' + MODE}_s{SEED}")
 
 
 def win_rate(model, env, games=200):
@@ -32,7 +33,7 @@ class StopPostGame(BaseCallback):
         self.rewards = []
         self.current = 0.0
         self.best = -1.0
-        self.valid_env = DefenderEnv(GreedyAttacker(), seeds=range(5000, 5200))
+        self.valid_env = DefenderEnv(GreedyAttacker(), mode=MODE, seeds=range(5000, 5200))
 
     def _on_step(self):
         self.current += float(self.locals["rewards"][0])
@@ -49,7 +50,7 @@ class StopPostGame(BaseCallback):
                     print("new best, saved", flush=True)
         return len(self.rewards) < self.games
 
-env = DefenderEnv(GreedyAttacker(), seeds = range(1000))
+env = DefenderEnv(GreedyAttacker(), mode=MODE, seeds = range(1000))
 model = MaskablePPO("MlpPolicy", env, verbose=0, seed=SEED, batch_size=64,n_steps=512, ent_coef=0.01)
 callback = StopPostGame(3000)
 model.learn(total_timesteps=10000000, callback=callback)

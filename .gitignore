@@ -1,16 +1,13 @@
-# Virtual environments
 .venv/
 venv/
 env/
 
-# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# RL artifacts
 *.pt
 *.pth
 *.ckpt
@@ -18,15 +15,19 @@ runs/
 logs/
 wandb/
 
-# Stable-Baselines3 runs we don't keep
-*_final.zip
-ppo_model_s?.zip
-ppo_model.zip
+*.zip
+!*_best.zip
 ppo_attacker_*
 attacker_rewards.npy
 eval_*.npy
 
-# OS / editors
+*.json
+!demo_*.json
+
+play.py
+test.py
+
 .DS_Store
 .idea/
 .vscode/
+Thumbs.db

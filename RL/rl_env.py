@@ -161,3 +161,70 @@ class DefenderEnv(gym.Env):
         if self.game.done:
             r += 10 if self.game.winner == self.me else -10
         return float(r)
+
+
+class RacerEnv(gym.Env):
+    def __init__(self, opponent, seeds=range(1000)):
+        self.opponent = opponent
+        self.seeds = list(seeds)
+        self.observation_space = spaces.Box(0, 1, (N * 6 + 1,), np.float32)
+        self.action_space = spaces.Discrete(2 * N + 1)
+
+    def reset(self, seed=None, options=None):
+        pick = np.random.default_rng(seed).choice(self.seeds)
+        self.game = NetworkGame(mode="round3", seed=int(pick))
+        self.game.reset()
+        self.me, self.opp = "p0", "p1"
+        if self.game.current_player == self.opp:
+            self.game.step(self.opp, self.opponent.act(self.game, self.opp))
+        return self.encode(self.game.observe(self.me)), {}
+
+    def encode(self, obs):
+        x = np.zeros((N, 6), np.float32)
+        for v in obs["controlled"]:
+            x[v, 0] = 1
+        for v in obs["frontier"]:
+            x[v, 1] = 1
+        for v, patched in obs["scanned"].items():
+            x[v, 3 if patched else 2] = 1
+        x[obs["target"], 4] = 1
+        for v in obs["rival_nearby"]:
+            x[v, 5] = 1
+        turn = obs["turn"] / self.game.cfg["max_turns"]
+        return np.append(x.flatten(), turn).astype(np.float32)
+
+    def decode(self, a):
+        if a == 2 * N:
+            return ("wait", None)
+        return ("scan" if a < N else "exploit", a % N)
+
+    def encode_action(self, action):
+        kind, v = action
+        if kind == "wait":
+            return 2 * N
+        return v if kind == "scan" else N + v
+
+    def action_masks(self):
+        mask = np.zeros(2 * N + 1, bool)
+        for kind, v in self.game.legal_actions(self.me):
+            if kind == "scan":
+                mask[v] = True
+            elif kind == "exploit":
+                mask[N + v] = True
+        mask[2 * N] = True
+        return mask
+
+    def step(self, a):
+        before = len(self.game.footholds[self.me])
+        self.game.step(self.me, self.decode(int(a)))
+        if not self.game.done:
+            self.game.step(self.opp, self.opponent.act(self.game, self.opp))
+        reward = self.reward(before)
+        return self.encode(self.game.observe(self.me)), reward, self.game.done, False, {"winner": self.game.winner}
+
+    def reward(self, before):
+        r = len(self.game.footholds[self.me]) - before
+        r -= 0.05
+        if self.game.done and self.game.winner != "draw":
+            r += 10 if self.game.winner == self.me else -10
+        return float(r)

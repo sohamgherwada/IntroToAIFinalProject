@@ -26,7 +26,8 @@ def play(env, choose, games=1000):
 
 
 model = MaskablePPO.load(os.path.join(HERE, sys.argv[1]))
-env = DefenderEnv(GreedyAttacker(), seeds=TEST_SEEDS)
+MODE = sys.argv[2] if len(sys.argv) > 2 else "round1"
+env = DefenderEnv(GreedyAttacker(), mode=MODE, seeds=TEST_SEEDS)
 rng = np.random.default_rng(0)
 chaser = AlertChaser()
 
