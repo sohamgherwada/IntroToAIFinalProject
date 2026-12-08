@@ -1,13 +1,19 @@
-import random
-import networkx as nx
-import matplotlib.pyplot as plt
-from config import CONFIG
-from network import make_network
+import numpy as np
+from RL.rl_env import AttackerEnv
+from opponets import AlertChaser
 
-g, _ = make_network(random.Random(1), CONFIG)
-colors = {"database": "black", "router": "dimgray",
-          "server": "darkgray", "workstation": "lightgray"}
-nx.draw(g, with_labels=True,
-        node_color=[colors[g.nodes[n]["kind"]] for n in g.nodes],
-        style=["dashed" if g.edges[e]["temp"] else "solid" for e in g.edges])
-plt.show()
+env = AttackerEnv(AlertChaser())
+rng = np.random.default_rng(0)
+totals, wins = [], 0
+
+for g in range(200):
+    x, _ = env.reset(seed=g)
+    done, total = False, 0
+    while not done:
+        a = rng.choice(np.flatnonzero(env.action_masks()))
+        x, r, done, _, info = env.step(a)
+        total += r
+    totals.append(total)
+    wins += info["winner"] == env.me
+
+print("avg reward", round(np.mean(totals), 2), "win rate", wins / 200)
