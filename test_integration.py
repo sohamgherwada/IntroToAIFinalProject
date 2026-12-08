@@ -122,6 +122,17 @@ class TestBayesAStar(unittest.TestCase):
 
         self.assertEqual(action, ("patch", 3))
 
+    def test_never_proposes_a_bridge(self):
+        g = two_gate_graph()
+        agent = ready_agent(g)
+        agent.belief.b = {n: 0.0 for n in g.nodes}
+        agent.belief.b[5] = 1.0
+
+        cut = agent.best_cut(g, {n: False for n in g.nodes}, 0, [5, 3, 1, 0])
+
+        self.assertNotEqual(cut, (3, 5))
+        self.assertNotIn(cut, {tuple(sorted(b)) for b in nx.bridges(g)})
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -208,8 +208,12 @@ class BayesDefender:
 
         trial = graph.copy()
         best_edge, best_after = None, None
+        bridges = {edge(*b) for b in nx.bridges(graph)}
 
         for u, v in zip(route, route[1:]):
+
+            if edge(u, v) in bridges:
+                continue
 
             data = dict(trial.edges[u, v])
             trial.remove_edge(u, v)
