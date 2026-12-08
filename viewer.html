@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game replay viewer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,400..700&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#EEF0EE, #131517);
+  --sheet: light-dark(#F7F8F7, #1B1E21);
+  --ink: light-dark(#15171A, #ECEEED);
+  --graphite: light-dark(#62676C, #9AA0A4);
+  --wire: light-dark(#C3C8C6, #3A3F43);
+  --patch: light-dark(#D5DAD8, #4A5155);
+  --red: light-dark(#C2341D, #E0583F);
+  --blue: light-dark(#2C4C7C, #7FA0D4);
+}
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; background: var(--paper); color: var(--ink); overflow-x: clip; }
+body {
+  font-family: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+.page { max-width: 1240px; margin: 0 auto; padding: 28px 28px 40px; }
+
+header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 20px; }
+h1 { font-size: 34px; line-height: 1.05; font-weight: 700; font-stretch: 78%; letter-spacing: -0.01em; margin: 0 0 6px; }
+.matchup { color: var(--graphite); margin: 0; max-width: 62ch; }
+
+.views { display: inline-flex; max-width: 100%; overflow-x: auto; border: 1px solid var(--ink); border-radius: 999px; padding: 3px; background: var(--sheet); }
+.views button { border: 0; background: none; padding: 7px 14px; border-radius: 999px; cursor: pointer; white-space: nowrap; }
+.views button[aria-pressed="true"] { background: var(--ink); color: var(--sheet); }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 20px; align-items: start; }
+.map { background: var(--sheet); border: 1px solid var(--wire); border-radius: 6px; }
+.map svg { display: block; width: 100%; height: auto; }
+.viewnote { margin: 0; padding: 12px 16px 0; color: var(--graphite); font-size: 13px; }
+
+.side { display: flex; flex-direction: column; gap: 14px; }
+.clock { display: flex; align-items: baseline; gap: 8px; }
+.clock strong { font-size: 56px; line-height: 1; font-weight: 700; font-stretch: 75%; }
+.clock span { color: var(--graphite); }
+.stats { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 0; padding: 12px 0; border-top: 1px solid var(--wire); border-bottom: 1px solid var(--wire); }
+.stats dt { color: var(--graphite); }
+.stats dd { margin: 0; text-align: right; font-weight: 600; }
+.result { margin: 0; padding: 10px 12px; border-left: 3px solid var(--ink); background: var(--sheet); }
+.result[hidden] { display: none; }
+
+.log { list-style: none; margin: 0; padding: 0; max-height: 360px; overflow-y: auto; border: 1px solid var(--wire); border-radius: 6px; background: var(--sheet); }
+.log li { padding: 7px 12px 7px 10px; border-bottom: 1px solid var(--paper); cursor: pointer; display: grid; grid-template-columns: 26px 1fr; gap: 6px; font-size: 14px; }
+.log li:hover { background: var(--paper); }
+.log li .t { color: var(--graphite); }
+.log li[aria-current="true"] { background: var(--ink); color: var(--sheet); }
+.log li[aria-current="true"] .t { color: var(--wire); }
+.log li.future { color: var(--wire); }
+
+.transport { display: flex; align-items: center; gap: 12px; margin-top: 16px; }
+.transport button { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--ink); background: var(--sheet); cursor: pointer; display: grid; place-items: center; }
+.transport button.play { width: 48px; height: 48px; background: var(--ink); color: var(--sheet); }
+.transport svg { width: 16px; height: 16px; fill: currentColor; }
+.transport input[type=range] { flex: 1; accent-color: var(--ink); }
+.transport select { border: 1px solid var(--wire); background: var(--sheet); border-radius: 4px; padding: 6px 8px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 14px 0 0; padding: 0; list-style: none; color: var(--graphite); font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 6px; }
+.legend svg { width: 18px; height: 18px; }
+
+.open { margin-top: 22px; color: var(--graphite); font-size: 14px; }
+.open label { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.open input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.drop { position: fixed; inset: 0; background: rgba(21, 23, 26, 0.88); color: #F7F8F7; display: none; place-items: center; font-size: 22px; z-index: 5; }
+body.dragging .drop { display: grid; }
+.error { color: var(--red); }
+
+.node text { font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.alarm { fill: none; stroke: var(--red); stroke-width: 1.5; }
+@media (prefers-reduced-motion: no-preference) {
+  .alarm.fresh { animation: ping 0.9s ease-out 1; }
+  @keyframes ping { from { stroke-width: 4; opacity: 0.4; } to { stroke-width: 1.5; opacity: 1; } }
+}
+
+@media (max-width: 900px) {
+  .stage { grid-template-columns: 1fr; }
+  .page { padding: 18px 14px 32px; }
+  h1 { font-size: 28px; }
+  .log { max-height: 240px; }
+  .views { display: flex; width: 100%; }
+  .views button { flex: 1; padding: 7px 6px; font-size: 13px; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <div>
+      <h1 id="title">Game replay</h1>
+      <p class="matchup" id="matchup"></p>
+    </div>
+    <div class="views" role="group" aria-label="Whose view to show" id="views"></div>
+  </header>
+
+  <div class="stage">
+    <div>
+      <div class="map">
+        <p class="viewnote" id="viewnote"></p>
+        <svg id="map" viewBox="0 0 920 500" role="img" aria-label="Network map"></svg>
+      </div>
+      <div class="transport">
+        <button id="back" aria-label="Previous move"><svg viewBox="0 0 16 16"><path d="M3 2h2v12H3zM14 2v12L6 8z"/></svg></button>
+        <button id="play" class="play" aria-label="Play"><svg viewBox="0 0 16 16" id="playicon"><path d="M4 2l10 6-10 6z"/></svg></button>
+        <button id="fwd" aria-label="Next move"><svg viewBox="0 0 16 16"><path d="M11 2h2v12h-2zM2 2v12l8-6z"/></svg></button>
+        <input type="range" id="scrub" min="0" value="0" aria-label="Move">
+        <select id="speed" aria-label="Playback speed">
+          <option value="900">1×</option>
+          <option value="450" selected>2×</option>
+          <option value="200">4×</option>
+        </select>
+      </div>
+      <ul class="legend" id="legend"></ul>
+    </div>
+
+    <aside class="side">
+      <div class="clock"><strong id="turn">0</strong><span id="turnof">turn of 100</span></div>
+      <dl class="stats" id="stats"></dl>
+      <p class="result" id="result" hidden></p>
+      <ol class="log" id="log"></ol>
+    </aside>
+  </div>
+
+  <p class="open">Watch another game: <label for="file">open a file from record_game.py</label> or drop one anywhere on this page.<input type="file" id="file" accept=".json,application/json"> <span class="error" id="error"></span></p>
+</div>
+<div class="drop">Drop the game file to load it</div>
+
+<script type="application/json" id="sample">{"mode": "round1", "seed": 10000, "roles": {"p0": "attacker", "p1": "defender"}, "agents": {"p0": "greedy", "p1": "alert"}, "winner": "p0", "nodes": [{"id": 0, "kind": "database"}, {"id": 1, "kind": "router"}, {"id": 2, "kind": "router"}, {"id": 3, "kind": "router"}, {"id": 4, "kind": "server"}, {"id": 5, "kind": "server"}, {"id": 6, "kind": "server"}, {"id": 7, "kind": "server"}, {"id": 8, "kind": "server"}, {"id": 9, "kind": "server"}, {"id": 10, "kind": "workstation"}, {"id": 11, "kind": "workstation"}, {"id": 12, "kind": "workstation"}, {"id": 13, "kind": "workstation"}, {"id": 14, "kind": "workstation"}, {"id": 15, "kind": "workstation"}, {"id": 16, "kind": "workstation"}, {"id": 17, "kind": "workstation"}, {"id": 18, "kind": "workstation"}, {"id": 19, "kind": "workstation"}, {"id": 20, "kind": "workstation"}, {"id": 21, "kind": "workstation"}, {"id": 22, "kind": "workstation"}, {"id": 23, "kind": "workstation"}, {"id": 24, "kind": "workstation"}, {"id": 25, "kind": "workstation"}, {"id": 26, "kind": "workstation"}, {"id": 27, "kind": "workstation"}, {"id": 28, "kind": "workstation"}, {"id": 29, "kind": "workstation"}], "temp_edges": [[6, 18], [8, 22], [8, 25], [9, 20], [5, 27], [6, 12], [8, 26], [4, 23]], "frames": [{"move": null, "turn": 0, "footholds": {"p0": [22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [1], "alarm": [1]}, "turn": 0, "footholds": {"p0": [1, 22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1, 12, 27]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 27, "illegal": false, "gained": [], "alarm": []}, "turn": 1, "footholds": {"p0": [1, 22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 1, "footholds": {"p0": [1, 22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [4, 17, 18]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 18, "illegal": false, "gained": [], "alarm": []}, "turn": 2, "footholds": {"p0": [1, 22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 2, "footholds": {"p0": [1, 22], "p1": []}, "patched": [4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [5, 27], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [4, 1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 3, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [5, 27], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 3, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [5, 27], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1, 12]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 12, "illegal": false, "gained": [], "alarm": []}, "turn": 4, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 4, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [26]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 26, "illegal": false, "gained": [], "alarm": []}, "turn": 5, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 5, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 6, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 6, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 6, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 7, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 7, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 8, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 8, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [27]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 27, "illegal": false, "gained": [], "alarm": []}, "turn": 9, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 9, "footholds": {"p0": [22], "p1": []}, "patched": [1, 4, 5, 7, 8, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [3]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 3, "illegal": false, "gained": [], "alarm": []}, "turn": 10, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 10, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "wait", "target": null, "illegal": false, "gained": [], "alarm": []}, "turn": 11, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 11, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 18, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "wait", "target": null, "illegal": false, "gained": [], "alarm": []}, "turn": 12, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 12, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [1, 4, 23]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 23, "illegal": false, "gained": [], "alarm": []}, "turn": 13, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [1], "alarm": []}, "turn": 13, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [21]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 21, "illegal": false, "gained": [], "alarm": []}, "turn": 14, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 14, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [4, 21]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 21, "illegal": false, "gained": [], "alarm": []}, "turn": 15, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 15, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 12, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 12], [6, 18], [8, 22], [8, 25], [8, 26]], "severed": [], "alerts": {"p0": [], "p1": [4]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 16, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 25]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 16, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 25]], "severed": [], "alerts": {"p0": [], "p1": [4]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 17, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 17, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "wait", "target": null, "illegal": false, "gained": [], "alarm": []}, "turn": 18, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 18, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [18]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 18, "illegal": false, "gained": [], "alarm": []}, "turn": 19, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 25]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 19, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 25]], "severed": [], "alerts": {"p0": [], "p1": [4, 5]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 5, "illegal": false, "gained": [], "alarm": []}, "turn": 20, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 20, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 21, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 21, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [5]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 5, "illegal": false, "gained": [], "alarm": []}, "turn": 22, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [], "alarm": [1]}, "turn": 22, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 21, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [8, 25], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 1, "illegal": false, "gained": [], "alarm": []}, "turn": 23, "footholds": {"p0": [22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 1, "illegal": false, "gained": [1], "alarm": [1]}, "turn": 23, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [1, 8, 14, 27]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 27, "illegal": false, "gained": [], "alarm": []}, "turn": 24, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [8, 22], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 24, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 27, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [8, 22], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [4, 5]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 5, "illegal": false, "gained": [], "alarm": []}, "turn": 25, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 25, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "wait", "target": null, "illegal": false, "gained": [], "alarm": []}, "turn": 26, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 26, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [4]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 27, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [], "alarm": [4]}, "turn": 27, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [6, 18], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [4]}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "patch", "target": 4, "illegal": false, "gained": [], "alarm": []}, "turn": 28, "footholds": {"p0": [1, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 4, "illegal": false, "gained": [4], "alarm": []}, "turn": 28, "footholds": {"p0": [1, 4, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p1", "kind": "wait", "target": null, "illegal": false, "gained": [], "alarm": []}, "turn": 29, "footholds": {"p0": [1, 4, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": []}, "scanned": {"p0": [], "p1": []}}, {"move": {"player": "p0", "kind": "exploit", "target": 0, "illegal": false, "gained": [0], "alarm": [0]}, "turn": 29, "footholds": {"p0": [0, 1, 4, 22], "p1": []}, "patched": [1, 3, 4, 5, 7, 10, 14, 17, 18, 20, 23, 24, 26, 29], "edges": [[0, 4], [0, 5], [1, 2], [1, 3], [1, 4], [1, 7], [1, 8], [1, 16], [1, 18], [1, 20], [1, 22], [1, 25], [1, 26], [2, 3], [2, 6], [2, 8], [2, 10], [2, 13], [2, 21], [2, 23], [2, 27], [2, 28], [2, 29], [3, 4], [3, 5], [3, 7], [3, 9], [3, 11], [3, 12], [3, 14], [3, 15], [3, 17], [3, 19], [3, 24], [4, 23], [5, 27], [6, 12], [8, 22], [8, 26], [9, 20]], "severed": [], "alerts": {"p0": [], "p1": [0]}, "scanned": {"p0": [], "p1": []}}]}</script>
+<script>
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const AGENTS = { greedy: "Greedy", alert: "Alert-chasing", random: "Random" };
+const KIND = { database: "the database", router: "router", server: "server", workstation: "workstation" };
+const ROUND = { round1: "Round 1", round2: "Round 2", round3: "Round 3" };
+
+let G = null, frame = 0, view = "all", timer = null, pos = {}, kindOf = {}, tempSet = new Set();
+
+function agentName(spec) {
+  if (spec.startsWith("ppo")) return "PPO";
+  return AGENTS[spec] || spec;
+}
+function roleName(p) {
+  const r = G.roles[p];
+  if (r === "racer") return p === "p0" ? "Racer A" : "Racer B";
+  return r === "attacker" ? "Attacker" : "Defender";
+}
+function attackers() { return G.mode === "round3" ? ["p0", "p1"] : [Object.keys(G.roles).find(p => G.roles[p] === "attacker")]; }
+function defender() { return Object.keys(G.roles).find(p => G.roles[p] === "defender"); }
+function colorOf(p) { return G.mode === "round3" && p === "p1" ? "var(--blue)" : "var(--red)"; }
+function key(a, b) { return a < b ? a + "-" + b : b + "-" + a; }
+function nodeName(v) { return v === 0 ? "the database" : KIND[kindOf[v]] + " " + v; }
+
+function layout() {
+  pos = {}; kindOf = {};
+  G.nodes.forEach(n => kindOf[n.id] = n.kind);
+  tempSet = new Set(G.temp_edges.map(([a, b]) => key(a, b)));
+  const edges = G.frames[0].edges.filter(([a, b]) => !tempSet.has(key(a, b)));
+  const routers = G.nodes.filter(n => n.kind === "router").map(n => n.id);
+  const firstRouter = v => {
+    const e = edges.find(([a, b]) => (a === v && routers.includes(b)) || (b === v && routers.includes(a)));
+    return e ? (e[0] === v ? e[1] : e[0]) : 0;
+  };
+  const row = (ids, y, x0, x1) => ids.forEach((id, i) => {
+    pos[id] = { x: ids.length === 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * i / (ids.length - 1), y };
+  });
+  const dbs = G.nodes.filter(n => n.kind === "database").map(n => n.id);
+  row(dbs, 74, 460, 460);
+  row(routers, 185, 250, 670);
+  const byRouter = kind => G.nodes.filter(n => n.kind === kind).map(n => n.id)
+    .sort((a, b) => routers.indexOf(firstRouter(a)) - routers.indexOf(firstRouter(b)) || a - b);
+  row(byRouter("server"), 305, 150, 770);
+  row(byRouter("workstation"), 440, 36, 884);
+}
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+
+function shape(kind, x, y, attrs, parent) {
+  if (kind === "database") return el("rect", { x: x - 20, y: y - 20, width: 40, height: 40, rx: 5, ...attrs }, parent);
+  if (kind === "router") return el("path", { d: `M${x} ${y - 17}L${x + 17} ${y}L${x} ${y + 17}L${x - 17} ${y}Z`, ...attrs }, parent);
+  if (kind === "server") return el("rect", { x: x - 14, y: y - 14, width: 28, height: 28, rx: 3, ...attrs }, parent);
+  return el("circle", { cx: x, cy: y, r: 13, ...attrs }, parent);
+}
+
+function visibleTo(f) {
+  if (view === "all" || G.roles[view] === "defender") return null;
+  const mine = new Set(f.footholds[view]);
+  const seen = new Set(mine);
+  f.edges.forEach(([a, b]) => { if (mine.has(a)) seen.add(b); if (mine.has(b)) seen.add(a); });
+  return seen;
+}
+
+function draw() {
+  const f = G.frames[frame], prev = G.frames[Math.max(0, frame - 1)];
+  const svg = $("map");
+  svg.innerHTML = "";
+  const seen = visibleTo(f);
+  const hideControl = view !== "all" && G.roles[view] === "defender";
+  const owner = {};
+  attackers().forEach(p => f.footholds[p].forEach(v => owner[v] = p));
+  const patched = new Set(f.patched);
+  const scannedBy = view !== "all" && G.roles[view] !== "defender" ? new Set(f.scanned[view]) : null;
+  const mv = f.move;
+
+  const gE = el("g", {}, svg);
+  f.edges.forEach(([a, b]) => {
+    if (seen && !(seen.has(a) && seen.has(b))) return;
+    const hot = !hideControl && owner[a] !== undefined && owner[a] === owner[b];
+    el("line", {
+      x1: pos[a].x, y1: pos[a].y, x2: pos[b].x, y2: pos[b].y,
+      stroke: hot ? colorOf(owner[a]) : "var(--wire)",
+      "stroke-width": hot ? 2.4 : 1.2,
+      "stroke-dasharray": tempSet.has(key(a, b)) ? "4 4" : "none",
+    }, gE);
+  });
+  if (!seen) f.severed.forEach(([a, b]) => {
+    const mx = (pos[a].x + pos[b].x) / 2, my = (pos[a].y + pos[b].y) / 2;
+    el("line", { x1: pos[a].x, y1: pos[a].y, x2: pos[b].x, y2: pos[b].y, stroke: "var(--ink)", "stroke-width": 1, "stroke-dasharray": "1 5", opacity: 0.6 }, gE);
+    el("path", { d: `M${mx - 6} ${my - 6}L${mx + 6} ${my + 6}M${mx + 6} ${my - 6}L${mx - 6} ${my + 6}`, stroke: "var(--ink)", "stroke-width": 2.2 }, gE);
+  });
+
+  const d = defender();
+  const alerts = d && (view === "all" || view === d) ? new Set(f.alerts[d]) : new Set();
+  const fresh = new Set(mv && mv.alarm ? mv.alarm : []);
+
+  const gN = el("g", {}, svg);
+  G.nodes.forEach(n => {
+    const { x, y } = pos[n.id];
+    const g = el("g", { class: "node" }, gN);
+    const hidden = seen && !seen.has(n.id);
+    if (hidden) g.setAttribute("opacity", "0.12");
+    let fill = "var(--sheet)", stroke = "var(--graphite)", text = "var(--ink)";
+    const own = owner[n.id];
+    const knowPatched = scannedBy ? (scannedBy.has(n.id) && patched.has(n.id)) : patched.has(n.id);
+    if (knowPatched) fill = "var(--patch)";
+    if (own !== undefined && !hideControl && (!seen || own === view)) { fill = colorOf(own); stroke = colorOf(own); text = "var(--sheet)"; }
+    if (n.kind === "database") stroke = "var(--ink)";
+    shape(n.kind, x, y, { fill, stroke, "stroke-width": n.kind === "database" ? 2 : 1.4 }, g);
+    if (alerts.has(n.id)) {
+      const ring = el("circle", { cx: x, cy: y, r: n.kind === "database" ? 30 : 21, class: "alarm" + (fresh.has(n.id) ? " fresh" : "") }, g);
+    }
+    const t = el("text", { x, y, fill: text }, g);
+    t.textContent = n.kind === "database" ? "DB" : n.id;
+    if (!hidden) {
+      const title = el("title", {}, g);
+      title.textContent = `${nodeName(n.id)}${patched.has(n.id) ? ", patched" : ", vulnerable"}`;
+    }
+  });
+
+  if (mv && mv.target !== null && !Array.isArray(mv.target) && pos[mv.target]) {
+    const own = G.roles[mv.player] === "defender";
+    const showMove = view === "all" || view === mv.player || (own && view === d);
+    if (showMove) {
+      const { x, y } = pos[mv.target];
+      el("circle", { cx: x, cy: y, r: mv.target === 0 ? 36 : 27, fill: "none", stroke: "var(--ink)", "stroke-width": 1.5, "stroke-dasharray": "3 3" }, svg);
+    }
+  }
+  updatePanel(f, prev);
+}
+
+function describe(i) {
+  const f = G.frames[i], prev = G.frames[i - 1], m = f.move;
+  const who = roleName(m.player);
+  if (view !== "all" && view !== m.player) {
+    if (G.roles[view] === "defender") {
+      const a = f.alerts[view];
+      return a.length ? `${who} moves. Alarms at ${a.map(nodeName).join(", ")}` : `${who} moves. No alarms`;
+    }
+    const lost = prev.footholds[view].filter(v => !f.footholds[view].includes(v));
+    if (lost.length) return `${who} ${G.mode === "round3" ? "steals" : "takes back"} ${lost.map(nodeName).join(", ")}`;
+    return `${who} moves`;
+  }
+  if (m.illegal) return `${who} tries an illegal move and waits`;
+  const t = m.target;
+  switch (m.kind) {
+    case "wait": return `${who} waits`;
+    case "scan": return `${who} scans ${nodeName(t)}: ${f.patched.includes(t) ? "patched" : "vulnerable"}${m.alarm.includes(t) ? ", alarm" : ""}`;
+    case "exploit": {
+      const stole = G.mode === "round3" && prev.footholds[m.player === "p0" ? "p1" : "p0"].includes(t);
+      const ok = m.gained.includes(t);
+      return `${who} ${ok ? (stole ? "steals" : "takes") : "fails to take"} ${nodeName(t)}${m.alarm.includes(t) ? ", alarm" : ""}`;
+    }
+    case "inspect": {
+      const hit = attackers().some(p => f.footholds[p].includes(t));
+      return `${who} inspects ${nodeName(t)}: ${hit ? "attacker found" : "clean"}`;
+    }
+    case "patch": {
+      const evicted = attackers().some(p => prev.footholds[p].includes(t));
+      return `${who} patches ${nodeName(t)}${evicted ? ", evicting the attacker" : ""}`;
+    }
+    case "sever": return `${who} cuts the link ${t[0]}–${t[1]}`;
+    case "reconnect": return `${who} restores the link ${t[0]}–${t[1]}`;
+  }
+  return `${who} ${m.kind}`;
+}
+
+function buildLog() {
+  const log = $("log");
+  log.innerHTML = "";
+  for (let i = 1; i < G.frames.length; i++) {
+    const li = document.createElement("li");
+    li.dataset.i = i;
+    li.innerHTML = `<span class="t">${G.frames[i - 1].turn + 1}</span><span></span>`;
+    li.lastChild.textContent = describe(i);
+    li.addEventListener("click", () => go(i));
+    log.appendChild(li);
+  }
+}
+
+function turnOf(i) { return i === 0 ? 0 : G.frames[i - 1].turn + 1; }
+function updatePanel(f) {
+  $("turn").textContent = turnOf(frame);
+  $("turnof").textContent = `turn of 100`;
+  const rows = [];
+  if (G.mode === "round3") {
+    rows.push(["Racer A holds", `${f.footholds.p0.length} nodes`], ["Racer B holds", `${f.footholds.p1.length} nodes`]);
+  } else {
+    const a = attackers()[0], seesAttacker = view !== defender(), seesAlarms = view !== a;
+    const n = f.footholds[a].length;
+    rows.push(["Attacker holds", seesAttacker ? `${n} ${n === 1 ? "node" : "nodes"}` : "Unknown"]);
+    rows.push(["Alarms this turn", seesAlarms ? f.alerts[defender()].length : "Unknown"]);
+    rows.push(["Links cut", `${f.severed.length} of 5`]);
+  }
+  rows.push(["Patched nodes", `${f.patched.length} of ${G.nodes.length}`]);
+  $("stats").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+
+  const last = frame === G.frames.length - 1;
+  const res = $("result");
+  res.hidden = !last;
+  if (last) res.textContent = resultText();
+
+  document.querySelectorAll("#log li").forEach(li => {
+    const i = +li.dataset.i;
+    li.setAttribute("aria-current", i === frame ? "true" : "false");
+    li.classList.toggle("future", i > frame);
+  });
+  const cur = document.querySelector('#log li[aria-current="true"]');
+  if (cur) {
+    const log = $("log");
+    const top = cur.offsetTop - log.offsetTop, h = cur.offsetHeight;
+    if (top < log.scrollTop || top + h > log.scrollTop + log.clientHeight) log.scrollTop = top - log.clientHeight / 2;
+  }
+  $("scrub").value = frame;
+}
+
+function resultText() {
+  const f = G.frames.at(-1), w = G.winner, t = turnOf(G.frames.length - 1);
+  if (w === "draw") return `Draw after ${t} turns.`;
+  const r = G.roles[w];
+  if (G.mode === "round3") {
+    return f.footholds[w].includes(0) ? `${roleName(w)} reached the database first, on turn ${t}.` : `${roleName(w)} wins on turn ${t}.`;
+  }
+  if (r === "attacker") return `The attacker took the database on turn ${t}.`;
+  if (f.footholds[attackers()[0]].length === 0) return `The defender removed the attacker from every node on turn ${t}.`;
+  return `The defender held out for all ${t} turns.`;
+}
+
+function setViews() {
+  const box = $("views");
+  box.innerHTML = "";
+  const opts = [["all", "Everything"]];
+  if (G.mode === "round3") opts.push(["p0", "Racer A's view"], ["p1", "Racer B's view"]);
+  else opts.push([defender(), "Defender's view"], [attackers()[0], "Attacker's view"]);
+  opts.forEach(([v, label]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.setAttribute("aria-pressed", v === view ? "true" : "false");
+    b.addEventListener("click", () => { view = v; setViews(); buildLog(); draw(); });
+    box.appendChild(b);
+  });
+  const notes = {
+    all: G.mode === "round3" ? "Everything that is true, including where both racers are." : "Everything that is true, including where the attacker is.",
+    defender: "Only alarms and patches. False alarms look the same as real ones.",
+    attacker: "Only the attacker's own nodes and what they touch. Patches show once scanned.",
+    racer: "Only this racer's nodes and what they touch.",
+  };
+  $("viewnote").textContent = view === "all" ? notes.all : notes[G.roles[view]];
+}
+
+function setLegend() {
+  const items = [
+    ['<rect x="2" y="2" width="14" height="14" rx="3" fill="var(--sheet)" stroke="var(--ink)" stroke-width="2"/>', "Database"],
+    ['<path d="M9 1L17 9L9 17L1 9Z" fill="var(--sheet)" stroke="var(--graphite)"/>', "Router"],
+    ['<rect x="3" y="3" width="12" height="12" rx="2" fill="var(--sheet)" stroke="var(--graphite)"/>', "Server"],
+    ['<circle cx="9" cy="9" r="7" fill="var(--sheet)" stroke="var(--graphite)"/>', "Workstation"],
+    ['<circle cx="9" cy="9" r="7" fill="var(--patch)" stroke="var(--graphite)"/>', "Patched"],
+  ];
+  if (G.mode === "round3") items.push(['<circle cx="9" cy="9" r="7" fill="var(--red)"/>', "Racer A"], ['<circle cx="9" cy="9" r="7" fill="var(--blue)"/>', "Racer B"]);
+  else items.push(['<circle cx="9" cy="9" r="7" fill="var(--red)"/>', "Attacker holds it"], ['<circle cx="9" cy="9" r="7" fill="none" stroke="var(--red)" stroke-width="1.5"/>', "Alarm"]);
+  items.push(['<line x1="1" y1="9" x2="17" y2="9" stroke="var(--wire)" stroke-width="1.5" stroke-dasharray="3 3"/>', "Temporary link"]);
+  if (G.mode !== "round3") items.push(['<path d="M4 4L14 14M14 4L4 14" stroke="var(--ink)" stroke-width="2"/>', "Cut link"]);
+  $("legend").innerHTML = items.map(([s, t]) => `<li><svg viewBox="0 0 18 18" aria-hidden="true">${s}</svg>${t}</li>`).join("");
+}
+
+function go(i) {
+  frame = Math.max(0, Math.min(G.frames.length - 1, i));
+  draw();
+  if (frame === G.frames.length - 1) stop();
+}
+
+function play() {
+  if (frame === G.frames.length - 1) frame = 0;
+  $("play").setAttribute("aria-label", "Pause");
+  $("playicon").innerHTML = '<path d="M3 2h4v12H3zM9 2h4v12H9z"/>';
+  const tick = () => { go(frame + 1); if (timer) timer = setTimeout(tick, +$("speed").value); };
+  timer = setTimeout(tick, +$("speed").value);
+}
+function stop() {
+  clearTimeout(timer); timer = null;
+  $("play").setAttribute("aria-label", "Play");
+  $("playicon").innerHTML = '<path d="M4 2l10 6-10 6z"/>';
+}
+
+function load(data) {
+  if (!data.frames || !data.nodes || !data.roles) throw new Error("This file isn't a game recorded by record_game.py.");
+  stop();
+  G = data; frame = 0; view = "all";
+  layout();
+  const names = Object.keys(G.roles).map(p => `${agentName(G.agents[p])} ${roleName(p).toLowerCase()}`);
+  $("title").textContent = `${ROUND[G.mode] || G.mode}, network ${G.seed}`;
+  const moves = G.frames.length - 1;
+  $("matchup").textContent = G.mode === "round3"
+    ? `Racer A (${agentName(G.agents.p0)}) against Racer B (${agentName(G.agents.p1)}). ${moves} moves.`
+    : `${names.find(n => n.endsWith("attacker"))} against ${names.find(n => n.endsWith("defender"))}. ${moves} moves.`;
+  $("scrub").max = moves;
+  setViews(); setLegend(); buildLog(); draw();
+}
+
+$("play").addEventListener("click", () => timer ? stop() : play());
+$("back").addEventListener("click", () => { stop(); go(frame - 1); });
+$("fwd").addEventListener("click", () => { stop(); go(frame + 1); });
+$("scrub").addEventListener("input", e => { stop(); go(+e.target.value); });
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (e.key === " ") { e.preventDefault(); timer ? stop() : play(); }
+  if (e.key === "ArrowRight") { stop(); go(frame + 1); }
+  if (e.key === "ArrowLeft") { stop(); go(frame - 1); }
+});
+
+function readFile(file) {
+  const r = new FileReader();
+  r.onload = () => {
+    try { load(JSON.parse(r.result)); $("error").textContent = ""; }
+    catch (err) { $("error").textContent = err.message.startsWith("This file") ? err.message : "That file couldn't be read as a game. Record one with record_game.py and try again."; }
+  };
+  r.readAsText(file);
+}
+$("file").addEventListener("change", e => e.target.files[0] && readFile(e.target.files[0]));
+let depth = 0;
+addEventListener("dragenter", e => { e.preventDefault(); depth++; document.body.classList.add("dragging"); });
+addEventListener("dragleave", () => { if (--depth <= 0) { depth = 0; document.body.classList.remove("dragging"); } });
+addEventListener("dragover", e => e.preventDefault());
+addEventListener("drop", e => {
+  e.preventDefault(); depth = 0; document.body.classList.remove("dragging");
+  const f = e.dataTransfer.files[0];
+  if (f) readFile(f);
+});
+
+load(JSON.parse($("sample").textContent));
+</script>
+</body>
+</html>

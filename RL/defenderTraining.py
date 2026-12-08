@@ -6,12 +6,24 @@ sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np
 from RL.rl_env import DefenderEnv
 from opponets import GreedyAttacker
+from RL.bayes_opponents import bayes_attacker
 from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib import MaskablePPO
 
-SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-MODE = sys.argv[2] if len(sys.argv) > 2 else "round1"
-NAME = os.path.join(HERE, f"ppo_defender{'' if MODE == 'round1' else '_' + MODE}_s{SEED}")
+BAYES = "--bayes" in sys.argv
+ARGS = [a for a in sys.argv if not a.startswith("--")]
+HUNT = "--hunt" in sys.argv
+TAG = ("_bayes" if BAYES else "") + ("_v2" if "--v2" in sys.argv else "") + ("_hunt" if HUNT else "")
+TAG += "".join("_" + a.split("=", 1)[1] for a in sys.argv if a.startswith("--tag="))
+
+
+def opponent():
+    return bayes_attacker() if BAYES else GreedyAttacker()
+
+
+SEED = int(ARGS[1]) if len(ARGS) > 1 else 0
+MODE = ARGS[2] if len(ARGS) > 2 else "round1"
+NAME = os.path.join(HERE, f"ppo_defender{'' if MODE == 'round1' else '_' + MODE}{TAG}_s{SEED}")
 
 
 def win_rate(model, env, games=200):
@@ -22,7 +34,7 @@ def win_rate(model, env, games=200):
         while not done:
             a, _ = model.predict(x, action_masks=env.action_masks(), deterministic=True)
             x, _, done, _, info = env.step(int(a))
-        wins += info["winner"] == env.me
+        wins += info["caught"] if HUNT else info["winner"] == env.me
     return wins / games
 
 
@@ -33,7 +45,7 @@ class StopPostGame(BaseCallback):
         self.rewards = []
         self.current = 0.0
         self.best = -1.0
-        self.valid_env = DefenderEnv(GreedyAttacker(), mode=MODE, seeds=range(5000, 5200))
+        self.valid_env = DefenderEnv(opponent(), mode=MODE, seeds=range(5000, 5200))
 
     def _on_step(self):
         self.current += float(self.locals["rewards"][0])
@@ -43,17 +55,32 @@ class StopPostGame(BaseCallback):
             if len(self.rewards) %500 ==0:
                 avg = np.mean(self.rewards[-500:])
                 rate = win_rate(self.model, self.valid_env)
-                print(f"for games {len(self.rewards)}: avg reward {avg:.2f}, validation win rate {rate:.1%}", flush=True)
+                print(f"for games {len(self.rewards)}: avg reward {avg:.2f}, {"validation catch rate" if HUNT else "validation win rate"} {rate:.1%}", flush=True)
                 if rate > self.best:
                     self.best = rate
                     self.model.save(NAME + "_best")
                     print("new best, saved", flush=True)
         return len(self.rewards) < self.games
 
-env = DefenderEnv(GreedyAttacker(), mode=MODE, seeds = range(1000))
-model = MaskablePPO("MlpPolicy", env, verbose=0, seed=SEED, batch_size=64,n_steps=512, ent_coef=0.01)
-callback = StopPostGame(3000)
+RESUME = "--resume" in sys.argv
+env = DefenderEnv(opponent(), mode=MODE, seeds = range(1000), hunt=HUNT)
+if RESUME:
+    model = MaskablePPO.load(NAME, env=env)
+    callback = StopPostGame(5000)
+    callback.best = win_rate(MaskablePPO.load(NAME + "_best"), callback.valid_env)
+    old_rewards = list(np.load(NAME + "_rewards.npy"))
+    print(f"resumed from {len(old_rewards)} games, best so far {callback.best:.1%}", flush=True)
+elif any(a.startswith("--init=") for a in sys.argv):
+    init = next(a.split("=", 1)[1] for a in sys.argv if a.startswith("--init="))
+    model = MaskablePPO.load(os.path.join(HERE, init), env=env)
+    callback = StopPostGame(5000)
+    old_rewards = []
+    print(f"starting from {init}", flush=True)
+else:
+    model = MaskablePPO("MlpPolicy", env, verbose=0, seed=SEED, batch_size=64,n_steps=512, ent_coef=0.01)
+    callback = StopPostGame(3000)
+    old_rewards = []
 model.learn(total_timesteps=10000000, callback=callback)
 model.save(NAME)
-np.save(NAME + "_rewards.npy",callback.rewards)
+np.save(NAME + "_rewards.npy", old_rewards + callback.rewards)
 print("Saved")

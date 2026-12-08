@@ -1,0 +1,11 @@
+for games 500: avg reward -9.31, validation catch rate 4.5%
+new best, saved
+for games 1000: avg reward -4.27, validation catch rate 4.5%
+for games 1500: avg reward -2.00, validation catch rate 8.5%
+new best, saved
+for games 2000: avg reward -0.14, validation catch rate 8.0%
+for games 2500: avg reward -0.05, validation catch rate 22.0%
+new best, saved
+for games 3000: avg reward 0.65, validation catch rate 24.5%
+new best, saved
+Saved

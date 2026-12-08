@@ -1,0 +1,11 @@
+for games 500: avg reward -6.33, validation win rate 34.0%
+new best, saved
+for games 1000: avg reward -1.61, validation win rate 13.5%
+for games 1500: avg reward -0.05, validation win rate 9.0%
+for games 2000: avg reward 0.55, validation win rate 36.0%
+new best, saved
+for games 2500: avg reward 2.56, validation win rate 45.0%
+new best, saved
+for games 3000: avg reward 3.20, validation win rate 47.5%
+new best, saved
+Saved
