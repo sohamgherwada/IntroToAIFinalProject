@@ -1,5 +1,7 @@
 import random
 
+import networkx as nx
+
 from config import CONFIG, ROUND2, ROUND3
 from network import make_network
 
@@ -73,6 +75,12 @@ class NetworkGame:
     def can_defend(self, p):
         return self.roles[p] == "defender"
 
+    def bridges(self):
+        return {edge(*b) for b in nx.bridges(self.g)}
+
+    def safe_to_cut(self, e):
+        return self.g.has_edge(*e) and edge(*e) not in self.bridges()
+
     def frontier(self, p):
         near = {nb for n in self.footholds[p] for nb in self.g.neighbors(n)}
         return near - self.footholds[p]
@@ -107,7 +115,8 @@ class NetworkGame:
             for v in sorted(self.defends[p]):
                 acts += [("inspect", v), ("patch", v)]
             if len(self.severed[p]) < self.cfg["max_cuts"]:
-                acts += [("sever", edge(u, v)) for u, v in self.g.edges]
+                unsafe = self.bridges()
+                acts += [("sever", edge(u, v)) for u, v in self.g.edges if edge(u, v) not in unsafe]
             acts += [("reconnect", e) for e in self.severed[p]]
         return acts
 
@@ -175,7 +184,8 @@ class NetworkGame:
             e = edge(*x) if x else None
             if kind == "sever":
                 ok = (e and self.g.has_edge(*e)
-                      and len(self.severed[p]) < c["max_cuts"])
+                      and len(self.severed[p]) < c["max_cuts"]
+                      and self.safe_to_cut(e))
                 if not ok:
                     return False
                 self.severed[p][e] = dict(self.g.edges[e])
@@ -210,7 +220,8 @@ class NetworkGame:
                 continue
             if self.rng.random() < c["p_edge_toggle"]:
                 if self.g.has_edge(*e):
-                    self.g.remove_edge(*e)
+                    if self.safe_to_cut(e):
+                        self.g.remove_edge(*e)
                 else:
                     self.g.add_edge(*e, temp=True, bridge=False)
         for n in self.g.nodes:
