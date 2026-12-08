@@ -106,8 +106,13 @@ class NetworkGame:
             })
         return obs
 
+    def must_act(self, p):
+        return (self.roles[p] == "attacker"
+                and self.cfg.get("attacker_must_act", False)
+                and bool(self.frontier(p)))
+
     def legal_actions(self, p):
-        acts = [("wait", None)]
+        acts = [] if self.must_act(p) else [("wait", None)]
         if self.can_attack(p):
             for v in sorted(self.frontier(p)):
                 acts += [("scan", v), ("exploit", v)]
@@ -128,7 +133,10 @@ class NetworkGame:
 
         self.alerts[p] = []
         raised = []
-        legal = self._apply(p, action, raised)
+        forced = action[0] == "wait" and self.must_act(p)
+        if forced:
+            action = ("scan", self.rng.choice(sorted(self.frontier(p))))
+        legal = self._apply(p, action, raised) and not forced
         self._false_alarms(p)
 
         self.turn_index += 1

@@ -8,21 +8,28 @@ N = 30
 
 
 class AttackerEnv(gym.Env):
-    def __init__(self, opponent, mode="round1", seeds=range(1000)):
+    def __init__(self, opponent, mode="round1", seeds=range(1000), shaped=False):
         self.opponent = opponent
         self.mode = mode
         self.seeds = list(seeds)
+        self.shaped = shaped
         self.observation_space = spaces.Box(0, 1, (N * 5 + 1,), np.float32)
         self.action_space = spaces.Discrete(2 * N + 1)
 
     def reset(self, seed=None, options=None):
-        self.np_random_seed = seed
         pick = np.random.default_rng(seed).choice(self.seeds)
         self.game = NetworkGame(mode=self.mode, seed=int(pick))
         self.game.reset()
         self.me = self.game.player_with("attacker")
         self.opp = self.game.player_with("defender")
+        self.closest = self.distance()
         return self.encode(self.game.observe(self.me)), {}
+
+    def distance(self):
+        if not self.game.footholds[self.me]:
+            return None
+        hops = nx.single_source_shortest_path_length(self.game.g, self.game.target[self.me])
+        return min(hops.get(v, N) for v in self.game.footholds[self.me])
 
     def encode(self, obs):
         x = np.zeros((N, 5), np.float32)
@@ -48,7 +55,7 @@ class AttackerEnv(gym.Env):
                 mask[v] = True
             elif kind == "exploit":
                 mask[N + v] = True
-        mask[2 * N] = True
+        mask[2 * N] = not self.game.must_act(self.me)
         return mask
 
     def step(self, a):
@@ -56,23 +63,30 @@ class AttackerEnv(gym.Env):
         self.game.step(self.me, self.decode(int(a)))
         if not self.game.done:
             self.game.step(self.opp, self.opponent.act(self.game, self.opp))
-        reward = self.reward(before)
+        dist_after = self.distance()
+        record_before = self.closest
+        if dist_after is not None:
+            self.closest = min(self.closest, dist_after)
+        reward = self.reward(before, record_before, self.closest)
         obs = self.encode(self.game.observe(self.me))
-        return obs, reward, self.game.done, False, {"winner": self.game.winner}
+        return obs, reward, self.game.done, False, {"winner": self.game.winner, "closest": self.closest}
 
-    def reward(self, before):
+    def reward(self, before, dist_before=None, dist_after=None):
         r = len(self.game.footholds[self.me]) - before
         r -= 0.05
+        if self.shaped and dist_before is not None and dist_after is not None:
+            r += dist_before - dist_after
         if self.game.done:
             r += 10 if self.game.winner == self.me else -10
         return float(r)
 
 
 class DefenderEnv(gym.Env):
-    def __init__(self, opponent, mode="round1", seeds=range(1000)):
+    def __init__(self, opponent, mode="round1", seeds=range(1000), hunt=False):
         self.opponent = opponent
         self.mode = mode
         self.seeds = list(seeds)
+        self.hunt = hunt
         self.observation_space = spaces.Box(0, 1, (N * 5 + 2,), np.float32)
         self.action_space = spaces.Discrete(3 * N + 1)
 
@@ -135,7 +149,10 @@ class DefenderEnv(gym.Env):
 
     def action_masks(self):
         mask = np.zeros(3 * N + 1, bool)
-        mask[:2 * N] = True
+        mask[:N] = True
+        for v in range(N):
+            mask[N + v] = (not self.obs["patched"].get(v, False)
+                           or self.history[:, v].any() or self.flagged[v] > 0)
         if len(self.game.severed[self.me]) < self.game.cfg["max_cuts"]:
             unsafe = self.game.bridges()
             for v in range(N):
@@ -153,10 +170,21 @@ class DefenderEnv(gym.Env):
             self.game.step(self.opp, self.opponent.act(self.game, self.opp))
         self.see()
         reward = self.reward(before)
-        return self.encode(), reward, self.game.done, False, {"winner": self.game.winner}
+        return self.encode(), reward, self.game.done, False, {"winner": self.game.winner, "caught": self.caught()}
+
+    def caught(self):
+        return self.game.done and not self.game.footholds[self.opp]
 
     def reward(self, before):
         r = before - len(self.game.footholds[self.opp])
+        if self.hunt:
+            r -= 0.05
+            if self.game.done:
+                if self.caught():
+                    r += 10
+                elif self.game.winner != self.me:
+                    r -= 10
+            return float(r)
         r += 0.05
         if self.game.done:
             r += 10 if self.game.winner == self.me else -10

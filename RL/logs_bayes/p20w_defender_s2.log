@@ -1,0 +1,15 @@
+starting from ppo_defender_bayes_v2_hunt_fa25_s2_best
+for games 500: avg reward -11.94, validation catch rate 9.0%
+new best, saved
+for games 1000: avg reward -11.93, validation catch rate 9.0%
+for games 1500: avg reward -11.91, validation catch rate 8.5%
+for games 2000: avg reward -11.76, validation catch rate 10.0%
+new best, saved
+for games 2500: avg reward -11.54, validation catch rate 12.5%
+new best, saved
+for games 3000: avg reward -11.52, validation catch rate 9.5%
+for games 3500: avg reward -10.91, validation catch rate 10.0%
+for games 4000: avg reward -11.53, validation catch rate 7.0%
+for games 4500: avg reward -11.23, validation catch rate 8.0%
+for games 5000: avg reward -10.95, validation catch rate 9.0%
+Saved

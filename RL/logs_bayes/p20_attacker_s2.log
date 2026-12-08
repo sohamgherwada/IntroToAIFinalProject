@@ -1,0 +1,11 @@
+for games 500: avg reward -11.24, validation win rate 18.5%, closest to database 1.81 hops, survived 71.4 turns
+new best, saved
+for games 1000: avg reward -9.58, validation win rate 19.0%, closest to database 1.79 hops, survived 71.2 turns
+new best, saved
+for games 1500: avg reward -8.30, validation win rate 26.0%, closest to database 1.64 hops, survived 65.8 turns
+new best, saved
+for games 2000: avg reward -7.21, validation win rate 27.0%, closest to database 1.62 hops, survived 65.9 turns
+new best, saved
+for games 2500: avg reward -8.31, validation win rate 14.0%, closest to database 1.90 hops, survived 70.9 turns
+for games 3000: avg reward -7.80, validation win rate 22.0%, closest to database 1.75 hops, survived 66.7 turns
+Saved

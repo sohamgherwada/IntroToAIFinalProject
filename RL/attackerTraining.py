@@ -6,15 +6,28 @@ sys.path.insert(0, os.path.dirname(HERE))
 import numpy as np
 from RL.rl_env import AttackerEnv
 from opponets import AlertChaser
+from RL.bayes_opponents import bayes_defender
 from stable_baselines3.common.callbacks import BaseCallback
 from sb3_contrib import MaskablePPO
 
-SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 0
-NAME = os.path.join(HERE, f"ppo_model_s{SEED}")
+BAYES = "--bayes" in sys.argv
+SHAPED = "--shaped" in sys.argv
+ARGS = [a for a in sys.argv if not a.startswith("--")]
+TAG = ("_bayes" if BAYES else "") + ("_shaped2" if SHAPED else "") + ("_v2" if "--v2" in sys.argv else "")
+TAG += "".join("_" + a.split("=", 1)[1] for a in sys.argv if a.startswith("--tag="))
 
 
-def win_rate(model, env, games=200):
-    wins = 0
+def opponent():
+    return bayes_defender() if BAYES else AlertChaser()
+
+
+SEED = int(ARGS[1]) if len(ARGS) > 1 else 0
+MODE = ARGS[2] if len(ARGS) > 2 else "round1"
+NAME = os.path.join(HERE, f"ppo_model{'' if MODE == 'round1' else '_' + MODE}{TAG}_s{SEED}")
+
+
+def validate(model, env, games=200):
+    wins, closest, turns = 0, [], []
     for g in range(games):
         x, _ = env.reset(seed=g)
         done = False
@@ -22,7 +35,9 @@ def win_rate(model, env, games=200):
             a, _ = model.predict(x, action_masks=env.action_masks(), deterministic=True)
             x, _, done, _, info = env.step(int(a))
         wins += info["winner"] == env.me
-    return wins / games
+        closest.append(info["closest"])
+        turns.append(env.game.turn)
+    return wins / games, float(np.mean(closest)), float(np.mean(turns))
 
 
 class StopPostGame(BaseCallback):
@@ -31,8 +46,8 @@ class StopPostGame(BaseCallback):
         self.games = games
         self.rewards = []
         self.current = 0.0
-        self.best = -1.0
-        self.valid_env = AttackerEnv(AlertChaser(), seeds=range(5000, 5200))
+        self.best = None
+        self.valid_env = AttackerEnv(opponent(), mode=MODE, seeds=range(5000, 5200))
 
     def _on_step(self):
         self.current += float(self.locals["rewards"][0])
@@ -41,15 +56,17 @@ class StopPostGame(BaseCallback):
             self.current = 0.0
             if len(self.rewards) %500 ==0:
                 avg = np.mean(self.rewards[-500:])
-                rate = win_rate(self.model, self.valid_env)
-                print(f"for games {len(self.rewards)}: avg reward {avg:.2f}, validation win rate {rate:.1%}", flush=True)
-                if rate > self.best:
-                    self.best = rate
+                rate, closest, turns = validate(self.model, self.valid_env)
+                print(f"for games {len(self.rewards)}: avg reward {avg:.2f}, validation win rate {rate:.1%}, "
+                      f"closest to database {closest:.2f} hops, survived {turns:.1f} turns", flush=True)
+                score = (rate, -closest, turns)
+                if self.best is None or score > self.best:
+                    self.best = score
                     self.model.save(NAME + "_best")
                     print("new best, saved", flush=True)
         return len(self.rewards) < self.games
 
-env = AttackerEnv(AlertChaser(), seeds = range(1000))
+env = AttackerEnv(opponent(), mode=MODE, seeds = range(1000), shaped=SHAPED)
 model = MaskablePPO("MlpPolicy", env, verbose=0, seed=SEED, batch_size=64,n_steps=512, ent_coef=0.01)
 callback = StopPostGame(3000)
 model.learn(total_timesteps=10000000, callback=callback)
