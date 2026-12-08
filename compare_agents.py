@@ -22,6 +22,7 @@ import os
 from astar_agent import AStarAttacker
 from astar_defender import AStarDefender
 from bayes_agent import BayesDefender
+from bayes_attacker import BayesAttacker
 from game import NetworkGame
 from opponets import AlertChaser, GreedyAttacker
 
@@ -93,10 +94,11 @@ def load_rl():
     }
 
 
-# ------------------------------------------------------------------ lineups
+# lineups
 def lineups(use_rl):
     attackers = {
         "A*": lambda g, p, i: ObsAgent(AStarAttacker(g.cfg), g),
+        "Bayes+A*": lambda g, p, i: ObsAgent(BayesAttacker(g.cfg), g),
         "Greedy": lambda g, p, i: GreedyAttacker(),
     }
     defenders = {
@@ -113,7 +115,7 @@ def lineups(use_rl):
     return attackers, defenders, racers
 
 
-# ------------------------------------------------------------------ runner
+#  runner
 def play(mode, i, make_row, make_col):
     game = NetworkGame(mode=mode, seed=TEST_SEED + i)
     game.reset()
