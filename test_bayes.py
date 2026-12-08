@@ -160,6 +160,33 @@ class TestBeliefs(unittest.TestCase):
 
         self.assertEqual(len(bs.history), 2)
 
+    def test_alert_raises_suspicion_of_neighbours(self):
+
+        # An alert on server 1 means the attacker acted FROM a neighbour,
+        # so workstation 2 (next to it) becomes more sus
+        graph = tiny_graph()
+
+        with_alert = BeliefState(CONFIG, graph)
+        without_alert = BeliefState(CONFIG, graph)
+
+        with_alert.update(make_obs(graph, alerts=[1]))
+        without_alert.update(make_obs(graph))
+
+        self.assertGreater(with_alert.b[2], without_alert.b[2])
+
+    def test_repeated_database_alerts_expose_the_gate(self):
+
+        # Attacker sitting on server 1 keeps attacking the database
+        # Alerts land on node 0
+        graph = tiny_graph()
+        bs = BeliefState(CONFIG, graph)
+        bs.b[1] = 0.3
+
+        for _ in range(3):
+            bs.update(make_obs(graph, alerts=[0]))
+
+        self.assertGreater(bs.b[1], 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

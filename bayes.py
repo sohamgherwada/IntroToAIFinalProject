@@ -161,6 +161,33 @@ class BeliefState:
                 else b
             )
 
+        # An alert on v will also tells us about v's NEIGHBOURS: the attacker
+        # can only scan/exploit v from a node next to it.
+        for node in alerts:
+            if node not in graph:
+                continue
+            t = targeted[node]
+            b = self.b.get(node, 0.0)
+            e = self.p_exploit
+            p_alert_if_targeted = e * alert_exploit + (1 - e) * alert_scan
+            p_alert = (1 - b) * t * p_alert_if_targeted + (1 - (1 - b) * t) * false_alarm
+            if p_alert <= 0:
+                continue
+            q = (1 - b) * t * p_alert_if_targeted / p_alert   # P(v was attacked so alert)
+            weights = {
+                u: self.b.get(u, 0.0) / max(1, graph.degree(u))
+                for u in graph.neighbors(node)
+            }
+            total = sum(weights.values())
+            if total <= 0:
+                continue
+            for u, w in weights.items():
+                share = w / total          # P(attack came from u, v attacked)
+                if_attacked = new_b[u] + (1 - new_b[u]) * share
+                new_b[u] = q * if_attacked + (1 - q) * new_b[u]
+
+
+
         self.b = new_b
         self.history.append(dict(self.b))
 
