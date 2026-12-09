@@ -1,0 +1,3 @@
+starting from ppo_model_round2_bayes_shaped2_v2_fa25_p20_s0_best
+for games 5000: avg reward -8.79, validation win rate 9.5%, closest to database 1.99 hops, survived 78.2 turns
+new best, saved

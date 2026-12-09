@@ -29,4 +29,4 @@ def bayes_defender():
 
 
 def bayes_attacker():
-    return FreshEachGame(lambda game: ObsAgent(BayesAttacker(game.cfg), game))
+    return FreshEachGame(lambda game: ObsAgent(BayesAttacker(game.cfg, recon="none"), game))

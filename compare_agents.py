@@ -4,10 +4,10 @@ compare_agents.py - every attacker against every defender, across the branches.
     python compare_agents.py                 # 200 games per cell
     python compare_agents.py --games 100 --no-rl
 
-Attackers: A* (astar_agent.py), Greedy (opponets.py), PPO (RL/ppo_model_round2_bayes_shaped2_v2_fa25_p20_s*_best)
+Attackers: A* (astar_agent.py), Greedy (opponets.py), PPO (RL/ppo_model_round2_bayes_shaped2_v2_fa25_p20_plus5k_s*_best)
 Defenders: Alert-chaser (opponets.py), Bayes+A* (bayes_agent.py),
-           A* (astar_defender.py), PPO (RL/ppo_defender_bayes_v2_hunt_fa25_p20w_s*_best, both rounds)
-Racers (round 3): A*, Greedy, PPO (RL/ppo_racer_bayes_p20_s*_best)
+           A* (astar_defender.py), PPO (RL/ppo_defender_bayes_v2_hunt_fa25_p20_nomap_plus5k_s*_best, both rounds)
+Racers (round 3): A*, Greedy, PPO (RL/ppo_racer_bayes_p20_nomap_s*_best)
 
 All agents are wrapped to the act(game, player) interface the RL and Bayes
 code use. Games use seeds 10000+, which the RL models never saw in training
@@ -84,9 +84,9 @@ def load_rl():
     def models(prefix):
         return [MaskablePPO.load(os.path.join(RL_DIR, f"{prefix}_s{s}_best")) for s in range(3)]
 
-    atk = models("ppo_model_round2_bayes_shaped2_v2_fa25_p20")
-    d1 = d2 = models("ppo_defender_bayes_v2_hunt_fa25_p20w")
-    racer = models("ppo_racer_bayes_p20")
+    atk = models("ppo_model_round2_bayes_shaped2_v2_fa25_p20_plus5k")
+    d1 = d2 = models("ppo_defender_bayes_v2_hunt_fa25_p20_nomap_plus5k")
+    racer = models("ppo_racer_bayes_p20_nomap")
     return {
         "attacker": lambda g, p, i: PPOPlayer(atk[i % 3], AttackerEnv(None, g.mode)),
         "defender": lambda g, p, i: PPODefender((d1 if g.mode == "round1" else d2)[i % 3],
@@ -98,8 +98,8 @@ def load_rl():
 # lineups
 def lineups(use_rl):
     attackers = {
-        "A*": lambda g, p, i: ObsAgent(AStarAttacker(g.cfg), g),
-        "Bayes+A*": lambda g, p, i: ObsAgent(BayesAttacker(g.cfg), g),
+        "A*": lambda g, p, i: ObsAgent(AStarAttacker(g.cfg, recon="none"), g),
+        "Bayes+A*": lambda g, p, i: ObsAgent(BayesAttacker(g.cfg, recon="none"), g),
         "Greedy": lambda g, p, i: GreedyAttacker(),
     }
     defenders = {

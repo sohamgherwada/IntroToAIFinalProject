@@ -1,11 +1,68 @@
-WHAT THIS IS
-This is our final project for Intro to AI. It's a game between a hacker and a defender on a made-up company network. The hacker starts with one computer and tries to work their way over to the company's database. The defender can see the whole network but can't see where the hacker is. All they get are warnings when something suspicious happens, and those warnings aren't always right. Sometimes the hacker slips by without setting one off, and sometimes a warning goes off when nothing is happening. To slow the hacker down, the defender can cut connections between computers. We want to train an AI to play each side and then have them switch roles.
+Thinking (Bayes + A*) vs Reinforcement Learning in a network attack/defense game
 
-THE NETWORK
-The network has one database, three routers, six servers and thirty regular computers. Each computer hooks up to a router, the routers all connect to each other, and the servers hang off the routers. Only two of the servers connect to the database, so those are the ones that really matter. There are also a few shortcut connections straight from regular computers to servers, kind of like shared folders someone forgot to close, and they let the hacker skip the routers.
+An attacker tries to break into a computer network and reach the database. A defender tries to find and catch the attacker. Attackers only see the computers they control and the computers connected to them; defenders see the whole network.
 
-THE FILES
-config.py: Holds all the setup variables to get the environment ready.
-network.py Builds the network where each server connects to 1 or 2 random routers and only 2 of the 6 servers connect to the database. It also builds the servers, nodes and temp links.
-game.py: Game setup with rounds and ways to reset the game and observe controls what each player is allowed to see and what they arent not.
-play.py: testing file to run and understand the behavior or the game.
+We compare two kinds of agents:
+  Thinking = hand-built planners (Bayesian belief about where the attacker is + A* search)
+  RL       = agents trained with reinforcement learning (MaskablePPO)
+
+Three matchups:
+  round1  Thinking attacker vs RL defender
+  round2  Thinking defender vs RL attacker
+  round3  Thinking racer vs RL racer (no defender, both race to the database)
+
+
+SETUP
+
+Needs Python 3.14.
+
+    python -m venv .venv
+    .venv\Scripts\activate              (Mac/Linux: source .venv/bin/activate)
+    pip install -r requirements.txt
+
+
+HOW TO RUN
+
+Scoreboard for all three rounds (about 30 seconds):
+
+    python evaluate_matchups.py
+
+This plays 100 test games per round (seeds 10000-10099, never seen in training) with the
+trained models in RL/. It is deterministic, so it prints the same result every time:
+
+    round1  Thinking attacker vs RL defender:  Thinking 47 - 53 RL
+    round2  Thinking defender vs RL attacker:  Thinking 80 - 20 RL
+    round3  Thinking racer vs RL racer:        Thinking 23 - 77 RL
+
+Every attacker against every defender (bigger table, slow):
+
+    python compare_agents.py
+
+
+HOW TO SEE THE RESULTS
+
+Open arena.html in a browser. Pick round 1, 2 or 3 and press "New random game" to watch
+a recorded game from the test set. Click a computer to see what it is connected to.
+
+To record your own game and watch it, for example round 1 on seed 12345:
+
+    python gameRec.py --mode round1 --seed 12345 --p0 RL.bayes_opponents:bayes_attacker --p1 ppo-defender:RL/ppo_defender_bayes_v2_hunt_fa25_p20_nomap_plus5k_s1_best --out mygame.json
+
+then drag mygame.json onto arena.html (or viewer.html).
+
+To rebuild arena.html after retraining:
+
+    python tools/arena/record_games.py tools/arena
+    python tools/arena/build_arena.py . tools/arena
+
+
+RETRAINING (optional)
+
+Training is random, so retrained models give similar but not identical scores.
+
+    cd RL
+    python defenderTraining.py 1 round1 --bayes --v2 --hunt --tag=retrain --games=20000
+    python attackerTraining.py 1 round2 --bayes --shaped --v2 --tag=retrain --games=10000
+    python racerTrianing.py 0 --bayes --tag=retrain
+
+The best model from each run is saved as RL/<name>_best.zip. Training logs are in RL/logs_bayes/.

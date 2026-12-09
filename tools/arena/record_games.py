@@ -9,7 +9,7 @@ SP = sys.argv[1]
 sys.path.insert(0, os.getcwd())
 from gameRec import make_agent, record
 
-TEST = range(10000, 10060)
+TEST = range(10000, 10100)
 
 
 def outcome(d):
@@ -27,31 +27,28 @@ ATK = "RL.bayes_opponents:bayes_attacker"
 DEF = "RL.bayes_opponents:bayes_defender"
 
 best_def, best_score = None, None
-for spec in [f"ppo-defender:RL/ppo_defender_bayes_v2_hunt_fa25_p20w_s{s}_best" for s in range(3)]:
-    s = spec.split("fa25_")[1].replace("_best", "")
+for spec in ["ppo-defender:RL/ppo_defender_bayes_v2_hunt_fa25_p20_nomap_plus5k_s1_best"]:
     games = play("round1", ATK, spec, TEST)
     ends = Counter(outcome(d) for d in games)
-    print(f"round1 thinking attacker vs RL defender fa25 s{s}: {dict(ends)}", flush=True)
+    print(f"round1 thinking attacker vs RL defender {spec}: {dict(ends)}", flush=True)
     score = (ends["caught"], -ends["reached DB"])
     if best_score is None or score > best_score:
         best_def, best_score, best_games = spec, score, games
 
 best_atk, best_score = None, None
-for s in range(3):
-    spec = f"ppo-attacker:RL/ppo_model_round2_bayes_shaped2_v2_fa25_p20_s{s}_best"
+for spec in ["ppo-attacker:RL/ppo_model_round2_bayes_shaped2_v2_fa25_p20_plus5k_s1_best"]:
     games = play("round2", DEF, spec, TEST)
     ends = Counter(outcome(d) for d in games)
-    print(f"round2 thinking defender vs RL attacker fa25 s{s}: {dict(ends)}", flush=True)
+    print(f"round2 thinking defender vs RL attacker {spec}: {dict(ends)}", flush=True)
     score = (ends["reached DB"], -ends["caught"])
     if best_score is None or score > best_score:
         best_atk, best_score, best_atk_games = spec, score, games
 
 best_score = None
-for s in range(3):
-    spec = f"ppo-racer:RL/ppo_racer_bayes_p20_s{s}_best"
+for spec in ["ppo-racer:RL/ppo_racer_bayes_p20_nomap_s0_best"]:
     games = play("round3", ATK, spec, TEST)
     w = Counter(d["winner"] for d in games)
-    print(f"round3 thinking racer vs RL racer p20 s{s}: {dict(w)}", flush=True)
+    print(f"round3 thinking racer vs RL racer {spec}: {dict(w)}", flush=True)
     if best_score is None or w.get("p1", 0) > best_score:
         racer, best_score, r3_games = spec, w.get("p1", 0), games
 

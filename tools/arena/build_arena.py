@@ -142,9 +142,9 @@ html = html.replace("record_game.py", "gameRec.py")
 html = html.replace("<title>Game replay viewer</title>", "<title>Network Breach Arena</title>")
 
 ROUNDS = [
-    ("round1", "Thinking attacks", "Thinking 53 – 7 RL"),
-    ("round2", "RL attacker", "Thinking 48 – 12 RL"),
-    ("round3", "Race to the database", "Thinking 38 – 22 RL"),
+    ("round1", "Thinking attacks", "RL 53 – 47 Thinking"),
+    ("round2", "RL attacker", "Thinking 80 – 20 RL"),
+    ("round3", "Race to the database", "RL 77 – 23 Thinking"),
 ]
 buttons = "".join(
     f'<button data-round="{r}" aria-pressed="false"><span class="num">Round {i + 1}</span>'
