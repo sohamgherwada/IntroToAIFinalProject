@@ -48,7 +48,7 @@ To record your own game and watch it, for example round 1 on seed 12345:
 
     python gameRec.py --mode round1 --seed 12345 --p0 RL.bayes_opponents:bayes_attacker --p1 ppo-defender:RL/ppo_defender_bayes_v2_hunt_fa25_p20_nomap_plus5k_s1_best --out mygame.json
 
-then drag mygame.json onto arena.html (or viewer.html).
+then drag mygame.json onto arena.html.
 
 To rebuild arena.html after retraining:
 
