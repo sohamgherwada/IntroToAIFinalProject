@@ -47,7 +47,7 @@ def style(ax):
 
 def defender_win_rates(games, use_rl):
     attackers, defenders, _ = lineups(use_rl)
-    attackers["Bayes+A*"] = lambda g, p, i: ObsAgent(BayesAttacker(g.cfg), g)
+    attackers["Bayes+A*"] = lambda g, p, i: ObsAgent(BayesAttacker(g.cfg, recon="none"), g)
 
     order = ["Alert-chaser", "PPO def", "A* def", "Bayes+A*"]
     names = [d for d in order if d in defenders]
@@ -95,7 +95,7 @@ def belief_vs_truth(seed, mode):
     game.reset()
     atk, dfn = game.player_with("attacker"), game.player_with("defender")
     defender = BayesDefender()
-    attacker = ObsAgent(AStarAttacker(game.cfg), game)
+    attacker = ObsAgent(AStarAttacker(game.cfg, recon="none"), game)
 
     nodes = sorted(game.g.nodes)
     beliefs, truth = [], []
@@ -150,7 +150,7 @@ def pick_seed(mode):
         game = NetworkGame(mode=mode, seed=TEST_SEED + i)
         game.reset()
         atk, dfn = game.player_with("attacker"), game.player_with("defender")
-        agents = {atk: ObsAgent(AStarAttacker(game.cfg), game), dfn: BayesDefender()}
+        agents = {atk: ObsAgent(AStarAttacker(game.cfg, recon="none"), game), dfn: BayesDefender()}
         most = 0
         while not game.done:
             p = game.current_player
